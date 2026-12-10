@@ -3,7 +3,11 @@
     <string name="auto_t_button">Auto T</string>
     <string name="auto_t_image_required">Please select an image first</string>
     <string name="auto_t_tap">Tap near the T spot to locate it.</string>
-    <string name="auto_t_adjust">Drag the circle to move it. Drag the right handle to resize.</string>
-    <string name="auto_t_weak">No clear T spot found. Drag the circle or its right handle to adjust.</string>
+    <string name="auto_t_adjust">Review the T outline. Adjust its edge or tap the spot again.</string>
+    <string name="auto_t_weak">No reliable T outline. Tap again or select T Line manually.</string>
+    <string name="auto_t_edge_unclear">The boundary is unclear at this setting.</string>
+    <string name="auto_t_edge_control">T outline boundary</string>
+    <string name="auto_t_edge_tight">Tighter</string>
+    <string name="auto_t_edge_loose">Wider</string>
     <string name="auto_t_pan_zoom">Mode: Pan/Zoom</string>
 </resources>
