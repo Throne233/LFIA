@@ -17,6 +17,11 @@ android {
     }
 
     buildTypes {
+        create("trial") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".trial"
+            matchingFallbacks += "debug"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

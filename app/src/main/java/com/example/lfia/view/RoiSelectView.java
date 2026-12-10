@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PointF;
 import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.GestureDetector;
@@ -19,7 +20,7 @@ import com.example.lfia.R;
 public class RoiSelectView extends View {
 
     public enum RoiMode {
-        NONE, T_LINE, C_LINE
+        NONE, T_LINE, C_LINE, PICK_T_CIRCLE, T_CIRCLE
     }
 
     private Bitmap bitmap;
@@ -28,6 +29,14 @@ public class RoiSelectView extends View {
 
     private RectF tRoi = new RectF(100, 200, 250, 400);
     private RectF cRoi = new RectF(300, 200, 450, 400);
+    private final RectF tCircle = new RectF();
+    private boolean movingCircle;
+    private boolean resizingCircle;
+    private boolean multiTouch;
+    private float circleHandleRadius;
+    private float circleResizeOffset;
+    private final PointF circleDragOffset = new PointF();
+    private OnImageTapListener imageTapListener;
 
     private RoiMode currentMode = RoiMode.NONE;
 
@@ -54,6 +63,10 @@ public class RoiSelectView extends View {
         void onRoiChanged(RoiMode mode, RectF roi);
     }
 
+    public interface OnImageTapListener {
+        void onImageTap(float x, float y);
+    }
+
     public RoiSelectView(Context context) {
         super(context);
         init(context);
@@ -73,6 +86,8 @@ public class RoiSelectView extends View {
         tRoiPaint.setColor(ContextCompat.getColor(context, R.color.roi_t_line));
         tRoiPaint.setStyle(Paint.Style.STROKE);
         tRoiPaint.setStrokeWidth(3f);
+        tRoiPaint.setAntiAlias(true);
+        circleHandleRadius = 10f * getResources().getDisplayMetrics().density;
 
         cRoiPaint.setColor(ContextCompat.getColor(context, R.color.roi_c_line));
         cRoiPaint.setStyle(Paint.Style.STROKE);
@@ -92,6 +107,7 @@ public class RoiSelectView extends View {
 
     public void setBitmap(Bitmap bmp) {
         this.bitmap = bmp;
+        tCircle.setEmpty();
         if (bmp != null) {
             float scaleX = (float) getWidth() / bmp.getWidth();
             float scaleY = (float) getHeight() / bmp.getHeight();
@@ -113,7 +129,25 @@ public class RoiSelectView extends View {
 
     public void setCurrentMode(RoiMode mode) {
         this.currentMode = mode;
+        if (mode == RoiMode.T_LINE) tCircle.setEmpty();
         invalidate();
+    }
+
+    public boolean hasTCircle() {
+        return !tCircle.isEmpty();
+    }
+
+    public RectF getTCircleImageCoords() {
+        return new RectF(tCircle);
+    }
+
+    public void setTCircle(RectF circle) {
+        tCircle.set(circle);
+        setCurrentMode(RoiMode.T_CIRCLE);
+    }
+
+    public void setOnImageTapListener(OnImageTapListener listener) {
+        imageTapListener = listener;
     }
 
     public RectF getTRoi() { return new RectF(tRoi); }
@@ -145,16 +179,34 @@ public class RoiSelectView extends View {
             canvas.drawBitmap(bitmap, matrix, bitmapPaint);
         }
 
-        drawRoi(canvas, tRoi, tRoiPaint, "T");
+        if (hasTCircle()) {
+            drawTCircle(canvas);
+        } else {
+            drawRoi(canvas, tRoi, tRoiPaint, "T");
+        }
         drawRoi(canvas, cRoi, cRoiPaint, "C");
 
-        if (currentMode != RoiMode.NONE) {
+        if (currentMode == RoiMode.T_LINE || currentMode == RoiMode.C_LINE) {
             Paint activePaint = currentMode == RoiMode.T_LINE ? tRoiPaint : cRoiPaint;
             RectF active = currentMode == RoiMode.T_LINE ? tRoi : cRoi;
             Paint fill = new Paint();
             fill.setColor(activePaint.getColor());
             fill.setAlpha(30);
             canvas.drawRect(active, fill);
+        }
+    }
+
+    private void drawTCircle(Canvas canvas) {
+        RectF screenCircle = new RectF(tCircle);
+        matrix.mapRect(screenCircle);
+        float radius = screenCircle.width() / 2f;
+        float centerX = screenCircle.centerX();
+        float centerY = screenCircle.centerY();
+        canvas.drawCircle(centerX, centerY, radius, tRoiPaint);
+        canvas.drawText("T", screenCircle.left, screenCircle.top - 8, textPaint);
+        if (isCircleMode()) {
+            canvas.drawCircle(screenCircle.right, centerY,
+                    Math.min(circleHandleRadius, radius / 2f), tRoiPaint);
         }
     }
 
@@ -171,6 +223,7 @@ public class RoiSelectView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (isCircleMode()) return handleCircleTouch(event);
         scaleDetector.onTouchEvent(event);
         gestureDetector.onTouchEvent(event);
 
@@ -231,6 +284,77 @@ public class RoiSelectView extends View {
         return true;
     }
 
+    public boolean isCircleMode() {
+        return currentMode == RoiMode.PICK_T_CIRCLE || currentMode == RoiMode.T_CIRCLE;
+    }
+
+    private boolean handleCircleTouch(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            multiTouch = false;
+            movingCircle = false;
+            resizingCircle = false;
+            if (hasTCircle()) {
+                float x = event.getX();
+                float y = event.getY();
+                RectF screenCircle = new RectF(tCircle);
+                matrix.mapRect(screenCircle);
+                float radius = screenCircle.width() / 2f;
+                resizingCircle = Math.hypot(x - screenCircle.right, y - screenCircle.centerY())
+                        <= Math.min(circleHandleRadius * 1.5f, radius * 0.6f);
+                movingCircle = !resizingCircle
+                        && Math.hypot(x - screenCircle.centerX(), y - screenCircle.centerY()) <= radius;
+                PointF imagePoint = imagePoint(x, y);
+                if (imagePoint != null) {
+                    circleDragOffset.set(tCircle.centerX() - imagePoint.x, tCircle.centerY() - imagePoint.y);
+                    circleResizeOffset = tCircle.width() / 2f
+                            - (float) Math.hypot(circleDragOffset.x, circleDragOffset.y);
+                }
+            }
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            multiTouch = true;
+            movingCircle = false;
+            resizingCircle = false;
+        }
+
+        scaleDetector.onTouchEvent(event);
+        gestureDetector.onTouchEvent(event);
+        if (action == MotionEvent.ACTION_MOVE && (movingCircle || resizingCircle)) {
+            PointF point = imagePoint(event.getX(), event.getY());
+            if (point != null) updateCircle(point);
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            movingCircle = false;
+            resizingCircle = false;
+        }
+        return true;
+    }
+
+    private PointF imagePoint(float x, float y) {
+        Matrix inverse = new Matrix();
+        if (bitmap == null || !matrix.invert(inverse)) return null;
+        float[] point = {x, y};
+        inverse.mapPoints(point);
+        return new PointF(point[0], point[1]);
+    }
+
+    private void updateCircle(PointF point) {
+        float x = tCircle.centerX();
+        float y = tCircle.centerY();
+        float radius = tCircle.width() / 2f;
+        if (resizingCircle) {
+            float maxRadius = Math.min(Math.min(x, bitmap.getWidth() - x),
+                    Math.min(y, bitmap.getHeight() - y));
+            float requested = (float) Math.hypot(point.x - x, point.y - y) + circleResizeOffset;
+            radius = Math.min(maxRadius, Math.max(1f, requested));
+        } else {
+            x = Math.max(radius, Math.min(point.x + circleDragOffset.x, bitmap.getWidth() - radius));
+            y = Math.max(radius, Math.min(point.y + circleDragOffset.y, bitmap.getHeight() - radius));
+        }
+        tCircle.set(x - radius, y - radius, x + radius, y + radius);
+        invalidate();
+        if (listener != null) listener.onRoiChanged(RoiMode.T_CIRCLE, getTCircleImageCoords());
+    }
+
     private int getEdge(RectF roi, float x, float y) {
         boolean nearLeft = Math.abs(x - roi.left) < EDGE_THRESHOLD;
         boolean nearRight = Math.abs(x - roi.right) < EDGE_THRESHOLD;
@@ -289,6 +413,13 @@ public class RoiSelectView extends View {
             float focusX = detector.getFocusX();
             float focusY = detector.getFocusY();
             matrix.postScale(scaleFactor, scaleFactor, focusX, focusY);
+            if (isCircleMode()) {
+                // Keep both selections over the same pixels while inspecting the circular ROI.
+                Matrix zoom = new Matrix();
+                zoom.setScale(scaleFactor, scaleFactor, focusX, focusY);
+                zoom.mapRect(tRoi);
+                zoom.mapRect(cRoi);
+            }
             invalidate();
             return true;
         }
@@ -296,8 +427,19 @@ public class RoiSelectView extends View {
 
     private class GestureListener extends GestureDetector.SimpleOnGestureListener {
         @Override
+        public boolean onSingleTapUp(MotionEvent event) {
+            if (currentMode != RoiMode.PICK_T_CIRCLE || multiTouch || imageTapListener == null) return false;
+            PointF point = imagePoint(event.getX(), event.getY());
+            if (point == null || point.x < 0 || point.y < 0
+                    || point.x >= bitmap.getWidth() || point.y >= bitmap.getHeight()) return false;
+            imageTapListener.onImageTap(point.x, point.y);
+            return true;
+        }
+
+        @Override
         public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
-            if (currentMode == RoiMode.NONE && !isDraggingRoi && !isDraggingEdge) {
+            boolean panCircle = isCircleMode() && !multiTouch && !movingCircle && !resizingCircle;
+            if (panCircle || (currentMode == RoiMode.NONE && !isDraggingRoi && !isDraggingEdge)) {
                 matrix.postTranslate(-distanceX, -distanceY);
                 tRoi.offset(-distanceX, -distanceY);
                 cRoi.offset(-distanceX, -distanceY);

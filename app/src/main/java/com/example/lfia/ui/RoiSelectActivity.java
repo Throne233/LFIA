@@ -22,6 +22,7 @@ import com.example.lfia.R;
 import com.example.lfia.db.DatabaseHelper;
 import com.example.lfia.model.DataPoint;
 import com.example.lfia.util.ImageUtils;
+import com.example.lfia.util.TSpotDetector;
 import com.example.lfia.view.RoiSelectView;
 
 import java.io.File;
@@ -79,21 +80,38 @@ public class RoiSelectActivity extends AppCompatActivity {
         Button btnGallery = findViewById(R.id.btn_gallery);
         Button btnTLine = findViewById(R.id.btn_select_t);
         Button btnCLine = findViewById(R.id.btn_select_c);
+        Button btnAutoT = findViewById(R.id.btn_auto_t);
         Button btnConfirm = findViewById(R.id.btn_confirm_roi);
 
         btnCamera.setOnClickListener(v -> openCamera());
         btnGallery.setOnClickListener(v -> openGallery());
         btnTLine.setOnClickListener(v -> {
+            boolean hadCircle = roiSelectView.hasTCircle();
             roiSelectView.setCurrentMode(RoiSelectView.RoiMode.T_LINE);
             tvMode.setText("Mode: Selecting T Line");
+            if (hadCircle) updateGrayValues();
         });
         btnCLine.setOnClickListener(v -> {
             roiSelectView.setCurrentMode(RoiSelectView.RoiMode.C_LINE);
             tvMode.setText("Mode: Selecting C Line");
         });
+        btnAutoT.setOnClickListener(v -> {
+            if (currentBitmap == null) {
+                Toast.makeText(this, R.string.auto_t_image_required, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            roiSelectView.setCurrentMode(RoiSelectView.RoiMode.PICK_T_CIRCLE);
+            tvMode.setText(R.string.auto_t_tap);
+        });
         btnConfirm.setOnClickListener(v -> confirmSelection());
 
         roiSelectView.setOnRoiChangedListener((roiMode, rectF) -> updateGrayValues());
+        roiSelectView.setOnImageTapListener((x, y) -> {
+            TSpotDetector.Result result = TSpotDetector.findNear(currentBitmap, x, y);
+            roiSelectView.setTCircle(result.circle);
+            tvMode.setText(result.detected ? R.string.auto_t_adjust : R.string.auto_t_weak);
+            updateGrayValues();
+        });
 
         showImageSourceDialog();
     }
@@ -154,7 +172,13 @@ public class RoiSelectActivity extends AppCompatActivity {
 
                 currentBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false);
                 bitmap.recycle();
+                boolean hadCircle = roiSelectView.hasTCircle();
+                if (roiSelectView.isCircleMode()) {
+                    roiSelectView.setCurrentMode(RoiSelectView.RoiMode.NONE);
+                    tvMode.setText(R.string.auto_t_pan_zoom);
+                }
                 roiSelectView.setBitmap(currentBitmap);
+                if (hadCircle) updateGrayValues();
             }
         } catch (Exception e) {
             Toast.makeText(this, "Failed to load image: " + e.getMessage(), Toast.LENGTH_SHORT).show();
@@ -164,13 +188,11 @@ public class RoiSelectActivity extends AppCompatActivity {
     private void updateGrayValues() {
         if (currentBitmap == null) return;
 
-        RectF tRoiImg = roiSelectView.getTRoiImageCoords();
         RectF cRoiImg = roiSelectView.getCRoiImageCoords();
 
-        Rect tRect = new Rect((int) tRoiImg.left, (int) tRoiImg.top, (int) tRoiImg.right, (int) tRoiImg.bottom);
         Rect cRect = new Rect((int) cRoiImg.left, (int) cRoiImg.top, (int) cRoiImg.right, (int) cRoiImg.bottom);
 
-        double tGray = ImageUtils.computeMeanGray(currentBitmap, tRect);
+        double tGray = computeTGray();
         double cGray = ImageUtils.computeMeanGray(currentBitmap, cRect);
         double signal = ImageUtils.computeSignal(tGray, cGray);
 
@@ -179,19 +201,26 @@ public class RoiSelectActivity extends AppCompatActivity {
         tvSignal.setText(String.format("Signal (T/C): %.4f", signal));
     }
 
+    private double computeTGray() {
+        if (roiSelectView.hasTCircle()) {
+            return ImageUtils.computeCircleMeanGray(currentBitmap, roiSelectView.getTCircleImageCoords());
+        }
+        RectF roi = roiSelectView.getTRoiImageCoords();
+        Rect rect = new Rect((int) roi.left, (int) roi.top, (int) roi.right, (int) roi.bottom);
+        return ImageUtils.computeMeanGray(currentBitmap, rect);
+    }
+
     private void confirmSelection() {
         if (currentBitmap == null) {
             Toast.makeText(this, "Please select an image first", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        RectF tRoiImg = roiSelectView.getTRoiImageCoords();
         RectF cRoiImg = roiSelectView.getCRoiImageCoords();
 
-        Rect tRect = new Rect((int) tRoiImg.left, (int) tRoiImg.top, (int) tRoiImg.right, (int) tRoiImg.bottom);
         Rect cRect = new Rect((int) cRoiImg.left, (int) cRoiImg.top, (int) cRoiImg.right, (int) cRoiImg.bottom);
 
-        double tGray = ImageUtils.computeMeanGray(currentBitmap, tRect);
+        double tGray = computeTGray();
         double cGray = ImageUtils.computeMeanGray(currentBitmap, cRect);
         double signal = ImageUtils.computeSignal(tGray, cGray);
 

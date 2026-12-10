@@ -19,6 +19,7 @@
             android:layout_height="40dp"
             android:layout_weight="1"
             android:layout_marginEnd="4dp"
+            android:paddingHorizontal="4dp"
             android:text="Camera"
             android:textAllCaps="false"
             android:textSize="12sp"
@@ -31,6 +32,7 @@
             android:layout_height="40dp"
             android:layout_weight="1"
             android:layout_marginEnd="4dp"
+            android:paddingHorizontal="4dp"
             android:text="Gallery"
             android:textAllCaps="false"
             android:textSize="12sp"
@@ -43,6 +45,7 @@
             android:layout_height="40dp"
             android:layout_weight="1"
             android:layout_marginEnd="4dp"
+            android:paddingHorizontal="4dp"
             android:text="T Line"
             android:textAllCaps="false"
             android:textSize="12sp"
@@ -54,10 +57,24 @@
             android:layout_width="0dp"
             android:layout_height="40dp"
             android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:paddingHorizontal="4dp"
             android:text="C Line"
             android:textAllCaps="false"
             android:textSize="12sp"
             app:backgroundTint="@color/roi_c_line"
+            app:cornerRadius="8dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_auto_t"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:paddingHorizontal="4dp"
+            android:text="@string/auto_t_button"
+            android:textAllCaps="false"
+            android:textSize="12sp"
+            app:backgroundTint="@color/roi_t_line"
             app:cornerRadius="8dp" />
     </LinearLayout>
 
