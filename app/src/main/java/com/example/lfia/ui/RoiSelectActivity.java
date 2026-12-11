@@ -96,7 +96,7 @@ public class RoiSelectActivity extends AppCompatActivity {
             roiSelectView.setCurrentMode(RoiSelectView.RoiMode.T_LINE);
             tSpot = null;
             layoutTEdge.setVisibility(LinearLayout.GONE);
-            tvMode.setText("Mode: Selecting T Line");
+            tvMode.setText(R.string.manual_t_circle);
             if (hadAutoT) updateGrayValues();
         });
         btnCLine.setOnClickListener(v -> {
@@ -110,7 +110,7 @@ public class RoiSelectActivity extends AppCompatActivity {
                 return;
             }
             roiSelectView.setCurrentMode(RoiSelectView.RoiMode.AUTO_T);
-            if (roiSelectView.getTMask() == null) {
+            if (tSpot == null) {
                 tvMode.setText(R.string.auto_t_tap);
                 updateGrayValues();
             } else {
@@ -127,6 +127,7 @@ public class RoiSelectActivity extends AppCompatActivity {
                 if (!fromUser || tSpot == null) return;
                 TSpotDetector.Mask mask = tSpot.trace(level);
                 if (mask == null) {
+                    if (roiSelectView.getTMask() == null) return;
                     seekBar.setProgress(appliedEdgeLevel);
                     Toast.makeText(RoiSelectActivity.this, R.string.auto_t_edge_unclear,
                             Toast.LENGTH_SHORT).show();
@@ -134,6 +135,7 @@ public class RoiSelectActivity extends AppCompatActivity {
                 }
                 appliedEdgeLevel = level;
                 roiSelectView.setTMask(mask);
+                showTContourControls();
                 updateGrayValues();
             }
 
@@ -149,16 +151,10 @@ public class RoiSelectActivity extends AppCompatActivity {
 
     private void selectTSpot(float x, float y) {
         tSpot = TSpotDetector.findNear(currentBitmap, x, y);
-        TSpotDetector.Mask mask = null;
-        if (tSpot != null) {
-            for (int level = TSpotDetector.DEFAULT_EDGE_LEVEL; level >= 0 && mask == null; level--) {
-                mask = tSpot.trace(level);
-                if (mask != null) appliedEdgeLevel = level;
-            }
-        }
+        appliedEdgeLevel = TSpotDetector.DEFAULT_EDGE_LEVEL;
+        TSpotDetector.Mask mask = tSpot == null ? null : tSpot.trace(appliedEdgeLevel);
         roiSelectView.setTMask(mask);
-        if (mask == null) {
-            tSpot = null;
+        if (tSpot == null) {
             layoutTEdge.setVisibility(LinearLayout.GONE);
             tvMode.setText(R.string.auto_t_weak);
         } else {
@@ -170,7 +166,8 @@ public class RoiSelectActivity extends AppCompatActivity {
 
     private void showTContourControls() {
         layoutTEdge.setVisibility(LinearLayout.VISIBLE);
-        tvMode.setText(R.string.auto_t_adjust);
+        tvMode.setText(roiSelectView.getTMask() == null
+                ? R.string.auto_t_try_wider : R.string.auto_t_adjust);
     }
 
     private void showImageSourceDialog() {
@@ -271,9 +268,7 @@ public class RoiSelectActivity extends AppCompatActivity {
     private double computeTGray() {
         TSpotDetector.Mask mask = roiSelectView.getTMask();
         if (mask != null) return mask.meanGray;
-        RectF roi = roiSelectView.getTRoiImageCoords();
-        Rect rect = new Rect((int) roi.left, (int) roi.top, (int) roi.right, (int) roi.bottom);
-        return ImageUtils.computeMeanGray(currentBitmap, rect);
+        return ImageUtils.computeCircleMeanGray(currentBitmap, roiSelectView.getTCircleImageCoords());
     }
 
     private boolean needsTSelection() {

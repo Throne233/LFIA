@@ -6,7 +6,7 @@ import java.util.Arrays;
 
 /** Click-seeded segmentation of a darker or redder stain on the membrane. */
 public final class TSpotDetector {
-    public static final int DEFAULT_EDGE_LEVEL = 2;
+    public static final int DEFAULT_EDGE_LEVEL = 0;
     private static final float[] EDGE_LEVELS = {1.55f, 1.24f, 1f, 0.83f, 0.7f};
     public static final int MAX_EDGE_LEVEL = EDGE_LEVELS.length - 1;
     private static final float MIN_CONTRAST = 1.35f;
