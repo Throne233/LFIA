@@ -1,15 +1,17 @@
 <resources>
     <string name="app_name">LFIA Detector</string>
     <string name="manual_t_circle">Drag the T circle to move it. Drag the right handle to resize.</string>
+    <string name="manual_c_rectangle">Mode: Selecting C Line</string>
     <string name="auto_t_button">Auto T</string>
-    <string name="auto_t_image_required">Please select an image first</string>
-    <string name="auto_t_tap">Tap near the T spot to locate it.</string>
-    <string name="auto_t_adjust">Review the T outline. Adjust its edge or tap the spot again.</string>
-    <string name="auto_t_try_wider">No reliable outline at this setting. Try Wider or tap again.</string>
-    <string name="auto_t_weak">No reliable T outline. Tap again or select T Line manually.</string>
-    <string name="auto_t_edge_unclear">The boundary is unclear at this setting.</string>
-    <string name="auto_t_edge_control">T outline boundary</string>
-    <string name="auto_t_edge_tight">Tighter</string>
-    <string name="auto_t_edge_loose">Wider</string>
-    <string name="auto_t_pan_zoom">Mode: Pan/Zoom</string>
+    <string name="auto_c_button">Auto C</string>
+    <string name="roi_auto_image_required">Please select an image first</string>
+    <string name="roi_auto_tap">Tap near the %1$s region to locate it.</string>
+    <string name="roi_auto_adjust">Review the %1$s outline. Adjust its edge or tap the region again.</string>
+    <string name="roi_auto_try_wider">No reliable %1$s outline at this setting. Try Wider or tap again.</string>
+    <string name="roi_auto_weak">No reliable %1$s outline. Tap again or select %1$s Line manually.</string>
+    <string name="roi_auto_edge_unclear">The boundary is unclear at this setting.</string>
+    <string name="roi_auto_edge_control">%1$s outline boundary</string>
+    <string name="roi_auto_edge_tight">Tighter</string>
+    <string name="roi_auto_edge_loose">Wider</string>
+    <string name="roi_auto_pan_zoom">Mode: Pan/Zoom</string>
 </resources>

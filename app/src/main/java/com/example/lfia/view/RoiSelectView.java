@@ -22,7 +22,15 @@ import com.example.lfia.util.TSpotDetector;
 public class RoiSelectView extends View {
 
     public enum RoiMode {
-        NONE, T_LINE, C_LINE, AUTO_T
+        NONE, T_LINE, C_LINE, AUTO_T, AUTO_C
+    }
+
+    public enum Region { T, C }
+
+    private static final class AutoOutline {
+        boolean enabled;
+        TSpotDetector.Mask mask;
+        final Path path = new Path();
     }
 
     private Bitmap bitmap;
@@ -37,9 +45,8 @@ public class RoiSelectView extends View {
     private boolean resizingCircle;
     private float circleHandleRadius;
     private RectF cRoi = new RectF(300, 200, 450, 400);
-    private TSpotDetector.Mask tMask;
-    private boolean autoTEnabled;
-    private final Path tOutline = new Path();
+    private final AutoOutline autoT = new AutoOutline();
+    private final AutoOutline autoC = new AutoOutline();
     private final Path screenOutline = new Path();
     private final RectF outlineBounds = new RectF();
     private boolean multiTouch;
@@ -114,8 +121,8 @@ public class RoiSelectView extends View {
 
     public void setBitmap(Bitmap bmp) {
         this.bitmap = bmp;
-        autoTEnabled = false;
-        setTMask(null);
+        clearAutoOutline(Region.T);
+        clearAutoOutline(Region.C);
         tCircle.setEmpty();
         if (bmp != null) {
             float scaleX = (float) getWidth() / bmp.getWidth();
@@ -139,48 +146,60 @@ public class RoiSelectView extends View {
 
     public void setCurrentMode(RoiMode mode) {
         this.currentMode = mode;
-        if (mode == RoiMode.AUTO_T) autoTEnabled = true;
-        if (mode == RoiMode.T_LINE) {
-            autoTEnabled = false;
-            setTMask(null);
-        }
+        Region automaticRegion = getAutomaticRegion();
+        if (automaticRegion != null) autoOutline(automaticRegion).enabled = true;
+        if (mode == RoiMode.T_LINE) clearAutoOutline(Region.T);
+        if (mode == RoiMode.C_LINE) clearAutoOutline(Region.C);
         invalidate();
     }
 
-    public boolean isAutoTEnabled() {
-        return autoTEnabled;
+    public Region getAutomaticRegion() {
+        if (currentMode == RoiMode.AUTO_T) return Region.T;
+        if (currentMode == RoiMode.AUTO_C) return Region.C;
+        return null;
     }
 
-    public boolean isPickingTSpot() {
-        return currentMode == RoiMode.AUTO_T;
+    private AutoOutline autoOutline(Region region) {
+        return region == Region.T ? autoT : autoC;
     }
 
-    public TSpotDetector.Mask getTMask() {
-        return tMask;
+    private void clearAutoOutline(Region region) {
+        autoOutline(region).enabled = false;
+        setAutoMask(region, null);
     }
 
-    public void setTMask(TSpotDetector.Mask mask) {
-        tMask = mask;
-        tOutline.rewind();
+    public boolean isAutoEnabled(Region region) {
+        return autoOutline(region).enabled;
+    }
+
+    public TSpotDetector.Mask getAutoMask(Region region) {
+        return autoOutline(region).mask;
+    }
+
+    public void setAutoMask(Region region, TSpotDetector.Mask mask) {
+        AutoOutline outline = autoOutline(region);
+        outline.mask = mask;
+        Path path = outline.path;
+        path.rewind();
         if (mask != null) {
             for (int y = 0; y < mask.height; y++) {
                 for (int x = 0; x < mask.width; x++) {
                     if (!mask.contains(x, y)) continue;
                     int left = mask.left + x;
                     int top = mask.top + y;
-                    if (!mask.contains(x, y - 1)) addOutlineEdge(left, top, left + 1, top);
-                    if (!mask.contains(x + 1, y)) addOutlineEdge(left + 1, top, left + 1, top + 1);
-                    if (!mask.contains(x, y + 1)) addOutlineEdge(left + 1, top + 1, left, top + 1);
-                    if (!mask.contains(x - 1, y)) addOutlineEdge(left, top + 1, left, top);
+                    if (!mask.contains(x, y - 1)) addOutlineEdge(path, left, top, left + 1, top);
+                    if (!mask.contains(x + 1, y)) addOutlineEdge(path, left + 1, top, left + 1, top + 1);
+                    if (!mask.contains(x, y + 1)) addOutlineEdge(path, left + 1, top + 1, left, top + 1);
+                    if (!mask.contains(x - 1, y)) addOutlineEdge(path, left, top + 1, left, top);
                 }
             }
         }
         invalidate();
     }
 
-    private void addOutlineEdge(int x0, int y0, int x1, int y1) {
-        tOutline.moveTo(x0, y0);
-        tOutline.lineTo(x1, y1);
+    private void addOutlineEdge(Path path, int x0, int y0, int x1, int y1) {
+        path.moveTo(x0, y0);
+        path.lineTo(x1, y1);
     }
 
     public void setOnImageTapListener(OnImageTapListener listener) {
@@ -214,15 +233,16 @@ public class RoiSelectView extends View {
             canvas.drawBitmap(bitmap, matrix, bitmapPaint);
         }
 
-        if (tMask != null) {
-            tOutline.transform(matrix, screenOutline);
-            canvas.drawPath(screenOutline, tRoiPaint);
-            screenOutline.computeBounds(outlineBounds, true);
-            canvas.drawText("T", outlineBounds.left, outlineBounds.top - 8, textPaint);
-        } else if (!autoTEnabled && !tCircle.isEmpty()) {
+        if (autoT.enabled) {
+            drawAutoOutline(canvas, autoT, tRoiPaint, "T");
+        } else if (!tCircle.isEmpty()) {
             drawTCircle(canvas);
         }
-        drawRoi(canvas, cRoi, cRoiPaint, "C");
+        if (autoC.enabled) {
+            drawAutoOutline(canvas, autoC, cRoiPaint, "C");
+        } else {
+            drawRoi(canvas, cRoi, cRoiPaint, "C");
+        }
 
         if (currentMode == RoiMode.C_LINE) {
             Paint fill = new Paint();
@@ -230,6 +250,14 @@ public class RoiSelectView extends View {
             fill.setAlpha(30);
             canvas.drawRect(cRoi, fill);
         }
+    }
+
+    private void drawAutoOutline(Canvas canvas, AutoOutline outline, Paint paint, String label) {
+        if (outline.mask == null) return;
+        outline.path.transform(matrix, screenOutline);
+        canvas.drawPath(screenOutline, paint);
+        screenOutline.computeBounds(outlineBounds, true);
+        canvas.drawText(label, outlineBounds.left, outlineBounds.top - 8, textPaint);
     }
 
     private void drawTCircle(Canvas canvas) {
@@ -257,7 +285,7 @@ public class RoiSelectView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (currentMode == RoiMode.AUTO_T) {
+        if (getAutomaticRegion() != null) {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) multiTouch = false;
             if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) multiTouch = true;
             scaleDetector.onTouchEvent(event);
@@ -438,7 +466,7 @@ public class RoiSelectView extends View {
             float focusX = detector.getFocusX();
             float focusY = detector.getFocusY();
             matrix.postScale(scaleFactor, scaleFactor, focusX, focusY);
-            if (currentMode == RoiMode.AUTO_T || currentMode == RoiMode.T_LINE) {
+            if (getAutomaticRegion() != null || currentMode == RoiMode.T_LINE) {
                 // Keep the C reference over the same pixels while zooming in either T mode.
                 Matrix zoom = new Matrix();
                 zoom.setScale(scaleFactor, scaleFactor, focusX, focusY);
@@ -452,7 +480,7 @@ public class RoiSelectView extends View {
     private class GestureListener extends GestureDetector.SimpleOnGestureListener {
         @Override
         public boolean onSingleTapUp(MotionEvent event) {
-            if (currentMode != RoiMode.AUTO_T || multiTouch || imageTapListener == null) return false;
+            if (getAutomaticRegion() == null || multiTouch || imageTapListener == null) return false;
             PointF point = imagePoint(event.getX(), event.getY());
             if (point == null || point.x < 0 || point.y < 0
                     || point.x >= bitmap.getWidth() || point.y >= bitmap.getHeight()) return false;
@@ -462,8 +490,8 @@ public class RoiSelectView extends View {
 
         @Override
         public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
-            boolean panAutoT = currentMode == RoiMode.AUTO_T && !multiTouch;
-            if (panAutoT || (currentMode == RoiMode.NONE && !isDraggingRoi && !isDraggingEdge)) {
+            boolean panAutomatic = getAutomaticRegion() != null && !multiTouch;
+            if (panAutomatic || (currentMode == RoiMode.NONE && !isDraggingRoi && !isDraggingEdge)) {
                 matrix.postTranslate(-distanceX, -distanceY);
                 cRoi.offset(-distanceX, -distanceY);
                 invalidate();

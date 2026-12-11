@@ -70,11 +70,24 @@
             android:layout_width="0dp"
             android:layout_height="40dp"
             android:layout_weight="1"
+            android:layout_marginEnd="4dp"
             android:paddingHorizontal="4dp"
             android:text="@string/auto_t_button"
             android:textAllCaps="false"
             android:textSize="12sp"
             app:backgroundTint="@color/roi_t_line"
+            app:cornerRadius="8dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_auto_c"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:paddingHorizontal="4dp"
+            android:text="@string/auto_c_button"
+            android:textAllCaps="false"
+            android:textSize="12sp"
+            app:backgroundTint="@color/roi_c_line"
             app:cornerRadius="8dp" />
     </LinearLayout>
 
@@ -95,7 +108,7 @@
         android:layout_weight="1" />
 
     <LinearLayout
-        android:id="@+id/layout_t_edge"
+        android:id="@+id/layout_auto_edge"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
@@ -106,20 +119,19 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/auto_t_edge_tight"
+            android:text="@string/roi_auto_edge_tight"
             android:textColor="@color/text_secondary" />
 
         <SeekBar
-            android:id="@+id/t_edge"
+            android:id="@+id/auto_edge"
             android:layout_width="0dp"
             android:layout_height="40dp"
-            android:layout_weight="1"
-            android:contentDescription="@string/auto_t_edge_control" />
+            android:layout_weight="1" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/auto_t_edge_loose"
+            android:text="@string/roi_auto_edge_loose"
             android:textColor="@color/text_secondary" />
     </LinearLayout>
 

@@ -25,6 +25,8 @@ import com.example.lfia.model.DataPoint;
 import com.example.lfia.util.ImageUtils;
 import com.example.lfia.util.TSpotDetector;
 import com.example.lfia.view.RoiSelectView;
+import com.example.lfia.view.RoiSelectView.Region;
+import com.example.lfia.view.RoiSelectView.RoiMode;
 
 import java.io.InputStream;
 
@@ -40,10 +42,15 @@ public class RoiSelectActivity extends AppCompatActivity {
     private TextView tvSignal;
     private LinearLayout layoutConcInput;
     private EditText etConcentration;
-    private LinearLayout layoutTEdge;
-    private SeekBar tEdge;
-    private TSpotDetector.Selection tSpot;
-    private int appliedEdgeLevel;
+    private LinearLayout layoutEdge;
+    private SeekBar edgeSlider;
+    private final AutoSelection autoT = new AutoSelection();
+    private final AutoSelection autoC = new AutoSelection();
+
+    private static final class AutoSelection {
+        TSpotDetector.Selection spot;
+        int edgeLevel;
+    }
 
     private String mode;
     private long markerId;
@@ -72,9 +79,9 @@ public class RoiSelectActivity extends AppCompatActivity {
         tvSignal = findViewById(R.id.tv_signal);
         layoutConcInput = findViewById(R.id.layout_conc_input);
         etConcentration = findViewById(R.id.et_concentration);
-        layoutTEdge = findViewById(R.id.layout_t_edge);
-        tEdge = findViewById(R.id.t_edge);
-        tEdge.setMax(TSpotDetector.MAX_EDGE_LEVEL);
+        layoutEdge = findViewById(R.id.layout_auto_edge);
+        edgeSlider = findViewById(R.id.auto_edge);
+        edgeSlider.setMax(TSpotDetector.MAX_EDGE_LEVEL);
 
         if ("calibration".equals(mode)) {
             layoutConcInput.setVisibility(LinearLayout.VISIBLE);
@@ -87,55 +94,40 @@ public class RoiSelectActivity extends AppCompatActivity {
         Button btnTLine = findViewById(R.id.btn_select_t);
         Button btnCLine = findViewById(R.id.btn_select_c);
         Button btnAutoT = findViewById(R.id.btn_auto_t);
+        Button btnAutoC = findViewById(R.id.btn_auto_c);
         Button btnConfirm = findViewById(R.id.btn_confirm_roi);
 
         btnCamera.setOnClickListener(v -> openCamera());
         btnGallery.setOnClickListener(v -> openGallery());
-        btnTLine.setOnClickListener(v -> {
-            boolean hadAutoT = roiSelectView.isAutoTEnabled();
-            roiSelectView.setCurrentMode(RoiSelectView.RoiMode.T_LINE);
-            tSpot = null;
-            layoutTEdge.setVisibility(LinearLayout.GONE);
-            tvMode.setText(R.string.manual_t_circle);
-            if (hadAutoT) updateGrayValues();
-        });
-        btnCLine.setOnClickListener(v -> {
-            roiSelectView.setCurrentMode(RoiSelectView.RoiMode.C_LINE);
-            layoutTEdge.setVisibility(LinearLayout.GONE);
-            tvMode.setText("Mode: Selecting C Line");
-        });
-        btnAutoT.setOnClickListener(v -> {
-            if (currentBitmap == null) {
-                Toast.makeText(this, R.string.auto_t_image_required, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            roiSelectView.setCurrentMode(RoiSelectView.RoiMode.AUTO_T);
-            if (tSpot == null) {
-                tvMode.setText(R.string.auto_t_tap);
-                updateGrayValues();
-            } else {
-                showTContourControls();
-            }
-        });
+        btnTLine.setOnClickListener(v -> selectManual(Region.T));
+        btnCLine.setOnClickListener(v -> selectManual(Region.C));
+        btnAutoT.setOnClickListener(v -> beginAutomatic(Region.T));
+        btnAutoC.setOnClickListener(v -> beginAutomatic(Region.C));
         btnConfirm.setOnClickListener(v -> confirmSelection());
 
         roiSelectView.setOnRoiChangedListener((roiMode, rectF) -> updateGrayValues());
-        roiSelectView.setOnImageTapListener(this::selectTSpot);
-        tEdge.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        roiSelectView.setOnImageTapListener(this::selectSpot);
+        edgeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int level, boolean fromUser) {
-                if (!fromUser || tSpot == null) return;
-                TSpotDetector.Mask mask = tSpot.trace(level);
+                Region region = roiSelectView.getAutomaticRegion();
+                if (!fromUser || region == null) return;
+                AutoSelection state = autoSelection(region);
+                if (state.spot == null) return;
+                TSpotDetector.Mask mask = state.spot.trace(level);
                 if (mask == null) {
-                    if (roiSelectView.getTMask() == null) return;
-                    seekBar.setProgress(appliedEdgeLevel);
-                    Toast.makeText(RoiSelectActivity.this, R.string.auto_t_edge_unclear,
+                    if (roiSelectView.getAutoMask(region) == null) {
+                        state.edgeLevel = level;
+                        return;
+                    }
+                    seekBar.setProgress(state.edgeLevel);
+                    Toast.makeText(RoiSelectActivity.this, R.string.roi_auto_edge_unclear,
                             Toast.LENGTH_SHORT).show();
                     return;
                 }
-                appliedEdgeLevel = level;
-                roiSelectView.setTMask(mask);
-                showTContourControls();
+                state.edgeLevel = level;
+                roiSelectView.setAutoMask(region, mask);
+                showContourControls(region);
                 updateGrayValues();
             }
 
@@ -149,25 +141,58 @@ public class RoiSelectActivity extends AppCompatActivity {
         showImageSourceDialog();
     }
 
-    private void selectTSpot(float x, float y) {
-        tSpot = TSpotDetector.findNear(currentBitmap, x, y);
-        appliedEdgeLevel = TSpotDetector.DEFAULT_EDGE_LEVEL;
-        TSpotDetector.Mask mask = tSpot == null ? null : tSpot.trace(appliedEdgeLevel);
-        roiSelectView.setTMask(mask);
-        if (tSpot == null) {
-            layoutTEdge.setVisibility(LinearLayout.GONE);
-            tvMode.setText(R.string.auto_t_weak);
+    private AutoSelection autoSelection(Region region) {
+        return region == Region.T ? autoT : autoC;
+    }
+
+    private void selectManual(Region region) {
+        boolean wasAutomatic = roiSelectView.isAutoEnabled(region);
+        roiSelectView.setCurrentMode(region == Region.T ? RoiMode.T_LINE : RoiMode.C_LINE);
+        autoSelection(region).spot = null;
+        layoutEdge.setVisibility(LinearLayout.GONE);
+        tvMode.setText(region == Region.T ? R.string.manual_t_circle : R.string.manual_c_rectangle);
+        if (wasAutomatic) updateGrayValues();
+    }
+
+    private void beginAutomatic(Region region) {
+        if (currentBitmap == null) {
+            Toast.makeText(this, R.string.roi_auto_image_required, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        roiSelectView.setCurrentMode(region == Region.T ? RoiMode.AUTO_T : RoiMode.AUTO_C);
+        AutoSelection state = autoSelection(region);
+        if (state.spot == null) {
+            layoutEdge.setVisibility(LinearLayout.GONE);
+            tvMode.setText(getString(R.string.roi_auto_tap, region.name()));
         } else {
-            tEdge.setProgress(appliedEdgeLevel);
-            showTContourControls();
+            edgeSlider.setProgress(state.edgeLevel);
+            showContourControls(region);
         }
         updateGrayValues();
     }
 
-    private void showTContourControls() {
-        layoutTEdge.setVisibility(LinearLayout.VISIBLE);
-        tvMode.setText(roiSelectView.getTMask() == null
-                ? R.string.auto_t_try_wider : R.string.auto_t_adjust);
+    private void selectSpot(float x, float y) {
+        Region region = roiSelectView.getAutomaticRegion();
+        if (region == null || currentBitmap == null) return;
+        AutoSelection state = autoSelection(region);
+        state.spot = TSpotDetector.findNear(currentBitmap, x, y);
+        state.edgeLevel = TSpotDetector.DEFAULT_EDGE_LEVEL;
+        roiSelectView.setAutoMask(region, state.spot == null ? null : state.spot.trace(state.edgeLevel));
+        if (state.spot == null) {
+            layoutEdge.setVisibility(LinearLayout.GONE);
+            tvMode.setText(getString(R.string.roi_auto_weak, region.name()));
+        } else {
+            edgeSlider.setProgress(state.edgeLevel);
+            showContourControls(region);
+        }
+        updateGrayValues();
+    }
+
+    private void showContourControls(Region region) {
+        layoutEdge.setVisibility(LinearLayout.VISIBLE);
+        edgeSlider.setContentDescription(getString(R.string.roi_auto_edge_control, region.name()));
+        tvMode.setText(getString(roiSelectView.getAutoMask(region) == null
+                ? R.string.roi_auto_try_wider : R.string.roi_auto_adjust, region.name()));
     }
 
     private void showImageSourceDialog() {
@@ -226,53 +251,61 @@ public class RoiSelectActivity extends AppCompatActivity {
 
                 currentBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false);
                 bitmap.recycle();
-                boolean hadAutoT = roiSelectView.isAutoTEnabled();
-                if (hadAutoT) resetAutoT();
+                boolean hadAuto = roiSelectView.isAutoEnabled(Region.T) || roiSelectView.isAutoEnabled(Region.C);
+                if (hadAuto) resetAutomaticSelections();
                 roiSelectView.setBitmap(currentBitmap);
-                if (hadAutoT) updateGrayValues();
+                if (hadAuto) updateGrayValues();
             }
         } catch (Exception e) {
             Toast.makeText(this, "Failed to load image: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void resetAutoT() {
-        tSpot = null;
-        layoutTEdge.setVisibility(LinearLayout.GONE);
-        if (roiSelectView.isPickingTSpot()) {
-            roiSelectView.setCurrentMode(RoiSelectView.RoiMode.NONE);
-            tvMode.setText(R.string.auto_t_pan_zoom);
+    private void resetAutomaticSelections() {
+        autoT.spot = null;
+        autoC.spot = null;
+        layoutEdge.setVisibility(LinearLayout.GONE);
+        if (roiSelectView.getAutomaticRegion() != null) {
+            roiSelectView.setCurrentMode(RoiMode.NONE);
+            tvMode.setText(R.string.roi_auto_pan_zoom);
         }
     }
 
     private void updateGrayValues() {
         if (currentBitmap == null) return;
 
-        RectF cRoiImg = roiSelectView.getCRoiImageCoords();
-
-        Rect cRect = new Rect((int) cRoiImg.left, (int) cRoiImg.top, (int) cRoiImg.right, (int) cRoiImg.bottom);
-
-        double cGray = ImageUtils.computeMeanGray(currentBitmap, cRect);
-        tvCGray.setText(String.format("C Gray: %.2f  Intensity: %.2f", cGray, ImageUtils.computeIntensity(cGray)));
-        if (needsTSelection()) {
-            tvTGray.setText("T Gray: --");
+        boolean needsT = needsSelection(Region.T);
+        boolean needsC = needsSelection(Region.C);
+        double tGray = needsT ? 0 : computeGray(Region.T);
+        double cGray = needsC ? 0 : computeGray(Region.C);
+        tvTGray.setText(needsT ? "T Gray: --" : formatGray(Region.T, tGray));
+        tvCGray.setText(needsC ? "C Gray: --" : formatGray(Region.C, cGray));
+        if (needsT || needsC) {
             tvSignal.setText("Signal (T/C): --");
             return;
         }
-        double tGray = computeTGray();
         double signal = ImageUtils.computeSignal(tGray, cGray);
-        tvTGray.setText(String.format("T Gray: %.2f  Intensity: %.2f", tGray, ImageUtils.computeIntensity(tGray)));
         tvSignal.setText(String.format("Signal (T/C): %.4f", signal));
     }
 
-    private double computeTGray() {
-        TSpotDetector.Mask mask = roiSelectView.getTMask();
-        if (mask != null) return mask.meanGray;
-        return ImageUtils.computeCircleMeanGray(currentBitmap, roiSelectView.getTCircleImageCoords());
+    private String formatGray(Region region, double gray) {
+        return String.format("%s Gray: %.2f  Intensity: %.2f", region.name(),
+                gray, ImageUtils.computeIntensity(gray));
     }
 
-    private boolean needsTSelection() {
-        return roiSelectView.isAutoTEnabled() && roiSelectView.getTMask() == null;
+    private double computeGray(Region region) {
+        TSpotDetector.Mask mask = roiSelectView.getAutoMask(region);
+        if (mask != null) return mask.meanGray;
+        if (region == Region.T) {
+            return ImageUtils.computeCircleMeanGray(currentBitmap, roiSelectView.getTCircleImageCoords());
+        }
+        RectF roi = roiSelectView.getCRoiImageCoords();
+        Rect rect = new Rect((int) roi.left, (int) roi.top, (int) roi.right, (int) roi.bottom);
+        return ImageUtils.computeMeanGray(currentBitmap, rect);
+    }
+
+    private boolean needsSelection(Region region) {
+        return roiSelectView.isAutoEnabled(region) && roiSelectView.getAutoMask(region) == null;
     }
 
     private void confirmSelection() {
@@ -280,17 +313,15 @@ public class RoiSelectActivity extends AppCompatActivity {
             Toast.makeText(this, "Please select an image first", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (needsTSelection()) {
-            Toast.makeText(this, R.string.auto_t_weak, Toast.LENGTH_SHORT).show();
-            return;
+        for (Region region : Region.values()) {
+            if (needsSelection(region)) {
+                Toast.makeText(this, getString(R.string.roi_auto_weak, region.name()), Toast.LENGTH_SHORT).show();
+                return;
+            }
         }
 
-        RectF cRoiImg = roiSelectView.getCRoiImageCoords();
-
-        Rect cRect = new Rect((int) cRoiImg.left, (int) cRoiImg.top, (int) cRoiImg.right, (int) cRoiImg.bottom);
-
-        double tGray = computeTGray();
-        double cGray = ImageUtils.computeMeanGray(currentBitmap, cRect);
+        double tGray = computeGray(Region.T);
+        double cGray = computeGray(Region.C);
         double signal = ImageUtils.computeSignal(tGray, cGray);
 
         if ("calibration".equals(mode)) {
